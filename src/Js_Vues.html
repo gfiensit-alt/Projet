@@ -1,0 +1,120 @@
+<script>
+  /** Une fonction par écran. Chacune reçoit l'état et renvoie des éléments, sans appeler le serveur. */
+  const Vues = {
+    accueil({ vue, actions }) {
+      const { jour } = vue;
+      const carte = jour.montant === null
+        ? el('section', { className: 'jour' },
+          el('p', {}, jour.budget > 0 ? 'Ce mois est terminé' : 'Fixez un budget pour commencer'),
+          el('p', { className: 'montant' }, jour.budget > 0 ? fcfa(jour.resteMois) : '—'),
+          el('p', {}, jour.budget > 0 ? 'restaient à la fin du mois' : 'Ajoutez vos onglets dans Réglages.'))
+        : el('section', { className: `jour${jour.montant < 0 ? ' negatif' : ''}` },
+          el('p', {}, 'À dépenser aujourd’hui'),
+          el('p', { className: 'montant' }, fcfa(jour.montant)),
+          el('p', {}, `Reste ${fcfa(jour.resteMois)} pour ${jour.joursRestants} jour${jour.joursRestants > 1 ? 's' : ''}`
+            + (jour.facturesAPayer ? `, ${fcfa(jour.facturesAPayer)} de factures mis de côté` : '')));
+
+      return [
+        carte,
+        vue.onglets.length ? el('h2', {}, 'Onglets') : null,
+        vue.onglets.length ? el('ul', { className: 'liste' }, vue.onglets.map(Vues.onglet_)) : null,
+        vue.objectifs.length ? el('h2', {}, 'Objectifs') : null,
+        vue.objectifs.length ? el('ul', { className: 'liste' }, vue.objectifs.map(Vues.objectif_)) : null,
+        el('h2', {}, 'Opérations du mois'),
+        vue.operations.length
+          ? el('ul', { className: 'liste' }, vue.operations.map((o) => Vues.operation_(o, vue, actions)))
+          : el('p', { className: 'vide' }, 'Aucune opération ce mois-ci. Touchez + pour saisir la première.'),
+      ];
+    },
+
+    onglet_(o) {
+      const etats = { alerte: 'plus de 80 % utilisés', depasse: 'budget dépassé' };
+      const detail = o.type === 'recette'
+        ? `reçus sur ${fcfa(o.budgetMensuel)} attendus`
+        : `${o.reste >= 0 ? `reste ${fcfa(o.reste)}` : `${fcfa(-o.reste)} de trop`} sur ${fcfa(o.budgetMensuel)}`;
+      return el('li', { className: o.etat },
+        el('div', { className: 'ligne' }, el('span', {}, o.nom), el('strong', { className: 'nombre' }, fcfa(o.total))),
+        Vues.piste_(o.ratio),
+        el('div', { className: 'petit' }, detail, etats[o.etat] ? el('span', { className: 'etat' }, ` · ${etats[o.etat]}`) : null));
+    },
+
+    objectif_(o) {
+      let effort = 'Objectif atteint';
+      if (o.reste > 0) {
+        effort = o.effortMensuel === null
+          ? `reste ${fcfa(o.reste)}`
+          : `${fcfa(o.effortMensuel)} par mois pendant ${o.moisRestants} mois`;
+      }
+      return el('li', {},
+        el('div', { className: 'ligne' }, el('span', {}, o.nom), el('strong', { className: 'nombre' }, `${fcfa(o.verse)} / ${fcfa(o.cible)}`)),
+        Vues.piste_(o.verse / o.cible),
+        el('div', { className: 'petit' }, effort));
+    },
+
+    piste_(ratio) {
+      const barre = el('span', {});
+      barre.style.width = `${Math.min(100, Math.max(0, (ratio || 0) * 100))}%`;
+      return el('div', { className: 'piste', 'aria-hidden': 'true' }, barre);
+    },
+
+    operation_(o, vue, actions) {
+      const onglet = [...vue.onglets, ...vue.objectifs].find((x) => x.id === o.ongletId);
+      return el('li', { className: 'ligne' },
+        el('div', {}, o.libelle, el('div', { className: 'petit' },
+          [dateCourte(o.date), onglet && onglet.nom, o.magasin].filter(Boolean).join(' · '))),
+        el('div', { className: 'ligne' }, el('span', { className: 'nombre' }, fcfa(o.montant)),
+          el('button', { className: 'petit', 'aria-label': `Supprimer ${o.libelle}`, onclick: () => actions.supprimer('Operations', o.id) }, 'Suppr.')));
+    },
+
+    factures({ commun, actions }) {
+      return [
+        commun.factures.length
+          ? el('ul', { className: 'liste' }, commun.factures.map((f) => el('li', { className: 'ligne' },
+            el('label', { className: 'case' },
+              el('input', { type: 'checkbox', checked: f.payee, onchange: (e) => actions.payer(f, e.target) }),
+              el('span', {}, f.libelle, el('div', { className: `petit${f.enRetard ? ' retard' : ''}` },
+                f.payee ? 'Payée' : `${f.enRetard ? 'En retard, prévue' : 'Prévue'} le ${dateCourte(f.echeance)}`))),
+            el('span', { className: 'nombre' }, fcfa(f.montant)))))
+          : el('p', { className: 'vide' }, 'Aucune facture fixe. Ajoutez le loyer, la CIE, la SODECI ou l’école.'),
+        el('div', { className: 'actions' }, el('button', { className: 'bouton', onclick: actions.nouvelleFacture }, 'Ajouter une facture')),
+      ];
+    },
+
+    courses({ vue, actions }) {
+      const articles = vue.courses.slice().sort((a, b) => Number(a.coche) - Number(b.coche) || a.article.localeCompare(b.article, 'fr'));
+      return [
+        articles.length
+          ? el('ul', { className: 'liste' }, articles.map((c) => el('li', { className: 'ligne' },
+            el('label', { className: 'case' },
+              el('input', { type: 'checkbox', checked: c.coche, onchange: (e) => actions.cocher(c, e.target) }),
+              el('span', {}, c.article)),
+            el('span', { className: 'petit nombre' }, `${nombre.format(c.quantite)} ${c.unite}`),
+            el('button', { className: 'petit', 'aria-label': `Retirer ${c.article}`, onclick: () => actions.supprimer('Courses', c.id) }, 'Retirer'))))
+          : el('p', { className: 'vide' }, 'La liste est vide.'),
+        el('div', { className: 'actions' }, el('button', { className: 'bouton', onclick: actions.nouvelleCourse }, 'Ajouter un article')),
+      ];
+    },
+
+    reglages({ prive, erreurPrive, portee, actions }) {
+      if (erreurPrive) return [el('h2', {}, 'Espace privé'), el('p', { className: 'retard' }, erreurPrive)].concat(Vues.ajoutOnglet_('commun', actions));
+      return [
+        ...Vues.ajoutOnglet_(portee, actions),
+        el('h2', {}, 'Espace privé'),
+        prive
+          ? el('p', { className: 'petit' }, 'Votre espace privé est actif. Il est rangé dans votre Drive et votre conjoint n’y a pas accès. Ne partagez pas ce fichier.')
+          : el('p', { className: 'petit' }, 'Un fichier sera créé dans votre Drive, non partagé, pour vos onglets personnels.'),
+        el('div', { className: 'actions' }, prive
+          ? el('button', { className: 'bouton secondaire', onclick: actions.importerPrive }, 'Importer mon fichier privé de la version 3')
+          : el('button', { className: 'bouton', onclick: actions.creerPrive }, 'Créer mon espace privé')),
+      ];
+    },
+
+    ajoutOnglet_(portee, actions) {
+      return [
+        el('h2', {}, portee === 'prive' ? 'Onglets privés' : 'Onglets communs'),
+        el('p', { className: 'petit' }, 'Un onglet est une catégorie de dépense, une recette ou un objectif.'),
+        el('div', { className: 'actions' }, el('button', { className: 'bouton', onclick: actions.nouvelOnglet }, 'Ajouter un onglet')),
+      ];
+    },
+  };
+</script>

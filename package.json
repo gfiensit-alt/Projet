@@ -1,0 +1,7 @@
+{
+  "name": "budget-familial-2027",
+  "private": true,
+  "description": "Tests hors Apps Script. L'application elle-même n'a aucune dépendance.",
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test" }
+}

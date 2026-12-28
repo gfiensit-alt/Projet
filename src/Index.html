@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light dark">
+  <?!= inclure_('Styles') ?>
+</head>
+<body>
+  <header class="entete">
+    <button class="rond" id="mois-avant" aria-label="Mois précédent">‹</button>
+    <h1 id="titre-mois">Budget 2027</h1>
+    <button class="rond" id="mois-apres" aria-label="Mois suivant">›</button>
+  </header>
+
+  <div class="bascule" id="bascule-portee" role="group" aria-label="Budget affiché" hidden>
+    <button data-portee="commun" aria-pressed="true">Commun</button>
+    <button data-portee="prive" aria-pressed="false">Privé</button>
+  </div>
+
+  <main id="contenu" aria-live="polite"><p class="vide">Chargement…</p></main>
+
+  <nav class="barre" aria-label="Navigation principale">
+    <button data-vue="accueil" aria-current="page">Budget</button>
+    <button data-vue="factures">Factures</button>
+    <button class="ajouter" id="ouvrir-saisie" aria-label="Ajouter une opération">+</button>
+    <button data-vue="courses">Courses</button>
+    <button data-vue="reglages">Réglages</button>
+  </nav>
+
+  <dialog id="feuille"></dialog>
+  <p id="message" role="status" hidden></p>
+
+  <?!= inclure_('Js_Outils') ?>
+  <?!= inclure_('Js_Vues') ?>
+  <?!= inclure_('Js_App') ?>
+</body>
+</html>

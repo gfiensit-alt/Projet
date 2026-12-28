@@ -1,0 +1,254 @@
+<script>
+  /** État de l'écran et enchaînement des actions. */
+  const App = {
+    etat: null,
+    vue: 'accueil',
+    portee: 'commun',
+
+    async charger(mois) {
+      App.etat = await appeler('apiCharger', { mois: mois || (App.etat && App.etat.mois) || null });
+      if (App.portee === 'prive' && !App.etat.prive) App.portee = 'commun';
+      App.afficher();
+    },
+
+    /** Envoie une écriture, puis recharge. L'affichage optimiste se branchera ici. */
+    async ecrire(fonction, donnees) {
+      const r = await appeler(fonction, donnees);
+      await App.charger();
+      return r;
+    },
+
+    async tenter(action) {
+      try {
+        await action();
+      } catch (e) {
+        annoncer(e.message);
+      }
+    },
+
+    afficher() {
+      const { etat } = App;
+      document.getElementById('titre-mois').textContent = nomMois(etat.mois);
+      document.getElementById('mois-avant').disabled = etat.mois.endsWith('-01');
+      document.getElementById('mois-apres').disabled = etat.mois.endsWith('-12');
+      const bascule = document.getElementById('bascule-portee');
+      bascule.hidden = !etat.prive || App.vue === 'factures';
+      bascule.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.portee === App.portee)));
+      document.querySelectorAll('[data-vue]').forEach((b) => {
+        if (b.dataset.vue === App.vue) b.setAttribute('aria-current', 'page');
+        else b.removeAttribute('aria-current');
+      });
+      document.getElementById('contenu').replaceChildren(...Vues[App.vue]({
+        vue: etat[App.portee], commun: etat.commun, prive: etat.prive, erreurPrive: etat.erreurPrive, portee: App.portee, actions: Actions,
+      }).filter(Boolean));
+    },
+
+    changerMois(pas) {
+      const mois = Number(App.etat.mois.slice(5)) + pas;
+      App.tenter(() => App.charger(`${App.etat.mois.slice(0, 5)}${String(mois).padStart(2, '0')}`));
+    },
+  };
+
+  const choixOnglets = (vue, types) => [
+    ...vue.onglets.filter((o) => types.includes(o.type)),
+    ...(types.includes('objectif') ? vue.objectifs : []),
+  ].map((o) => [o.id, o.nom]);
+
+  const Actions = {
+    saisir() {
+      const vue = App.etat[App.portee];
+      const options = choixOnglets(vue, ['depense', 'recette', 'objectif']);
+      if (!options.length) {
+        App.vue = 'reglages';
+        App.afficher();
+        annoncer('Créez d’abord un onglet.');
+        return;
+      }
+      // Créé une seule fois par formulaire : après une coupure, renvoyer ne crée pas de doublon.
+      const id = nouvelId();
+      const { portee } = App;
+      const { mois, aujourdhui } = App.etat;
+      ouvrirFormulaire({
+        titre: portee === 'prive' ? 'Nouvelle opération privée' : 'Nouvelle opération',
+        champs: [
+          { nom: 'montant', label: 'Montant en FCFA', type: 'montant' },
+          { nom: 'libelle', label: 'Libellé' },
+          { nom: 'ongletId', label: 'Onglet', options },
+          { nom: 'date', label: 'Date', type: 'date', min: '2027-01-01', max: '2027-12-31', valeur: aujourdhui.startsWith(mois) ? aujourdhui : `${mois}-01` },
+          { nom: 'magasin', label: 'Magasin (facultatif)', requis: false },
+        ],
+        avant: (entrees) => {
+          const fichier = el('input', { type: 'file', accept: 'image/jpeg,image/png,application/pdf', hidden: true, onchange: () => Actions.lireTicket(fichier, bouton, entrees) });
+          const bouton = el('button', { type: 'button', className: 'bouton secondaire', onclick: () => fichier.click() }, 'Lire un ticket');
+          return el('div', {}, bouton, fichier);
+        },
+        envoyer: (v) => App.ecrire('apiAjouterOperation', { ...v, id, portee, montant: lireMontant(v.montant) }),
+      });
+    },
+
+    async lireTicket(entree, bouton, champs) {
+      const [fichier] = entree.files;
+      if (!fichier) return;
+      bouton.disabled = true;
+      bouton.textContent = 'Lecture du ticket…';
+      await App.tenter(async () => {
+        const url = await new Promise((ok, ko) => {
+          const lecteur = new FileReader();
+          lecteur.onload = () => ok(lecteur.result);
+          lecteur.onerror = () => ko(new Error('Photo illisible.'));
+          lecteur.readAsDataURL(fichier);
+        });
+        const { montant } = await appeler('apiLireTicket', { base64: url.split(',')[1], type: fichier.type });
+        if (montant) champs.montant.value = nombre.format(montant);
+        annoncer(montant ? 'Montant trouvé. Vérifiez-le avant d’enregistrer.' : 'Montant introuvable sur ce ticket. Saisissez-le.');
+      });
+      entree.value = '';
+      bouton.disabled = false;
+      bouton.textContent = 'Lire un ticket';
+    },
+
+    supprimer(table, id) {
+      App.tenter(async () => {
+        await App.ecrire('apiSupprimer', { portee: App.portee, table, id });
+        annoncer('Supprimé.');
+      });
+    },
+
+    payer(facture, entree) {
+      App.tenter(async () => {
+        entree.disabled = true;
+        try {
+          await App.ecrire('apiBasculerPaiement', { factureId: facture.id, mois: App.etat.mois, payee: entree.checked });
+        } catch (e) {
+          App.afficher();
+          throw e;
+        }
+      });
+    },
+
+    cocher(course, entree) {
+      App.tenter(async () => {
+        try {
+          await App.ecrire('apiCocherCourse', { portee: App.portee, id: course.id, coche: entree.checked });
+        } catch (e) {
+          App.afficher();
+          throw e;
+        }
+      });
+    },
+
+    nouvelleFacture() {
+      const options = choixOnglets(App.etat.commun, ['depense']);
+      if (!options.length) {
+        annoncer('Créez d’abord un onglet de dépense commun dans Réglages.');
+        return;
+      }
+      const id = nouvelId();
+      ouvrirFormulaire({
+        titre: 'Nouvelle facture fixe',
+        champs: [
+          { nom: 'libelle', label: 'Libellé' },
+          { nom: 'montant', label: 'Montant mensuel en FCFA', type: 'montant' },
+          { nom: 'jourEcheance', label: 'Jour du mois', type: 'number', min: 1, max: 31, valeur: 5 },
+          { nom: 'ongletId', label: 'Onglet', options },
+        ],
+        envoyer: (v) => App.ecrire('apiEnregistrerFacture', { ...v, id, montant: lireMontant(v.montant), jourEcheance: Number(v.jourEcheance) }),
+      });
+    },
+
+    nouvelleCourse() {
+      const id = nouvelId();
+      const { portee } = App;
+      ouvrirFormulaire({
+        titre: 'Nouvel article',
+        champs: [
+          { nom: 'article', label: 'Article' },
+          { nom: 'quantite', label: 'Quantité', valeur: '1' },
+          { nom: 'unite', label: 'Unité (kg, L, paquet…)', requis: false },
+        ],
+        envoyer: (v) => App.ecrire('apiAjouterCourse', { ...v, id, portee, quantite: Number(v.quantite.replace(',', '.')) }),
+      });
+    },
+
+    nouvelOnglet() {
+      const id = nouvelId();
+      const { portee } = App;
+      ouvrirFormulaire({
+        titre: portee === 'prive' ? 'Nouvel onglet privé' : 'Nouvel onglet commun',
+        champs: [
+          { nom: 'nom', label: 'Nom' },
+          { nom: 'type', label: 'Type', options: [['depense', 'Dépense'], ['recette', 'Recette'], ['objectif', 'Objectif d’épargne']] },
+          { nom: 'montant', label: 'Budget mensuel, ou somme à atteindre pour un objectif', type: 'montant' },
+          { nom: 'echeance', label: 'Échéance (objectif seulement)', type: 'date', min: '2027-01-01', max: '2027-12-31', requis: false },
+        ],
+        envoyer: (v) => App.ecrire('apiEnregistrerOnglet', {
+          id, portee, nom: v.nom, type: v.type, budgetMensuel: lireMontant(v.montant), cible: lireMontant(v.montant), echeance: v.echeance,
+        }),
+      });
+    },
+
+    creerPrive() {
+      App.tenter(async () => {
+        await App.ecrire('apiCreerEspacePrive');
+        annoncer('Espace privé créé.');
+      });
+    },
+
+    /** Toujours un essai à blanc d'abord, puis une confirmation avec les chiffres. */
+    importerPrive() {
+      ouvrirFormulaire({
+        titre: 'Importer mon fichier privé',
+        bouton: 'Vérifier',
+        champs: [{ nom: 'fichier', label: 'Lien de votre fichier privé de la version 3' }],
+        envoyer: async (v) => {
+          const essai = await appeler('apiMigrerPriveV3', { fichier: v.fichier, simulation: true });
+          setTimeout(() => Actions.confirmerImport_(v.fichier, essai));
+        },
+      });
+    },
+
+    confirmerImport_(fichier, essai) {
+      const rejets = essai.bilans.reduce((s, b) => s + b.rejets.length, 0);
+      const feuille = document.getElementById('feuille');
+      feuille.replaceChildren(
+        el('h2', {}, rejets ? 'Des lignes sont illisibles' : 'Prêt à importer'),
+        el('ul', { className: 'liste' }, essai.bilans.map((b) => el('li', {}, `${b.source} : ${b.valides} lignes sur ${b.lues}`,
+          b.rejets.map((r) => el('div', { className: 'petit retard' }, `Ligne ${r.ligne} : ${r.motif}`))))),
+        el('div', { className: 'actions' },
+          rejets ? null : el('button', {
+            className: 'bouton',
+            onclick: (e) => {
+              e.target.disabled = true;
+              App.tenter(async () => {
+                await App.ecrire('apiMigrerPriveV3', { fichier, simulation: false });
+                annoncer('Import terminé.');
+              }).then(() => feuille.close());
+            },
+          }, 'Importer'),
+          el('button', { className: 'bouton secondaire', onclick: () => feuille.close() }, 'Fermer')),
+      );
+      feuille.showModal();
+    },
+  };
+
+  document.querySelectorAll('[data-vue]').forEach((b) => b.addEventListener('click', () => {
+    if (!App.etat) return;
+    App.vue = b.dataset.vue;
+    App.afficher();
+    scrollTo(0, 0);
+  }));
+  document.querySelectorAll('[data-portee]').forEach((b) => b.addEventListener('click', () => {
+    App.portee = b.dataset.portee;
+    App.afficher();
+  }));
+  document.getElementById('mois-avant').addEventListener('click', () => App.etat && App.changerMois(-1));
+  document.getElementById('mois-apres').addEventListener('click', () => App.etat && App.changerMois(1));
+  document.getElementById('ouvrir-saisie').addEventListener('click', () => App.etat && Actions.saisir());
+
+  App.charger().catch((e) => {
+    document.getElementById('contenu').replaceChildren(
+      el('p', { className: 'vide' }, e.message),
+      el('button', { className: 'bouton', onclick: () => location.reload() }, 'Réessayer'),
+    );
+  });
+</script>
