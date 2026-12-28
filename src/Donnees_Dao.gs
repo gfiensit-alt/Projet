@@ -145,8 +145,8 @@ const Dao = Object.freeze({
 });
 
 const Horloge = Object.freeze({
-  dateIso(date) {
-    return Utilities.formatDate(date, CONFIG.FUSEAU, 'yyyy-MM-dd');
+  dateIso(date, fuseau = CONFIG.FUSEAU) {
+    return Utilities.formatDate(date, fuseau, 'yyyy-MM-dd');
   },
   aujourdhui() {
     return Horloge.dateIso(new Date());

@@ -112,6 +112,8 @@ const MigrationV3 = Object.freeze({
     const feuille = regle.indice ? source.getSheets()[regle.indice - 1] : source.getSheetByName(regle.feuille);
     if (!feuille) throw new ErreurApp('CORRESPONDANCE', 'Une feuille citée dans la correspondance est introuvable.');
     const valeurs = feuille.getDataRange().getValues();
+    // Minuit à Paris est la veille à Abidjan : les dates se lisent dans le fuseau de leur propre feuille.
+    const fuseau = source.getSpreadsheetTimeZone();
     const debut = regle.ligneEntete || 1;
     const entetes = (valeurs[debut - 1] || []).map((v) => String(v).trim());
     const { colonnes } = SCHEMA[regle.vers];
@@ -134,7 +136,7 @@ const MigrationV3 = Object.freeze({
         const objet = { id: `v3:${feuille.getSheetId()}:${numero}`, supprimeLe: '' };
         if (colonnes.actif) objet.actif = true;
         Object.entries(regle.constantes || {}).forEach(([c, v]) => { objet[c] = v; });
-        positions.forEach(([champ, p]) => { objet[champ] = MigrationV3.convertir(ligne[p], colonnes[champ], champ); });
+        positions.forEach(([champ, p]) => { objet[champ] = MigrationV3.convertir(ligne[p], colonnes[champ], champ, fuseau); });
         MigrationV3.completer_(regle.vers, objet, onglets);
         objets.push(objet);
       } catch (e) {
@@ -168,7 +170,7 @@ const MigrationV3 = Object.freeze({
   },
 
   /** Une valeur illisible est rejetée, jamais devinée ni remplacée par zéro. */
-  convertir(valeur, type, champ) {
+  convertir(valeur, type, champ, fuseau = CONFIG.FUSEAU) {
     if (type === 'booleen') return valeur === true || /^(true|vrai|oui|x|1)$/i.test(String(valeur).trim());
     if (type === 'entier') {
       if (typeof valeur === 'number' && Number.isInteger(valeur)) return valeur;
@@ -183,7 +185,7 @@ const MigrationV3 = Object.freeze({
       return n;
     }
     if (champ === 'date' || champ === 'echeance') {
-      if (Object.prototype.toString.call(valeur) === '[object Date]') return Horloge.dateIso(valeur);
+      if (Object.prototype.toString.call(valeur) === '[object Date]') return Horloge.dateIso(valeur, fuseau);
       const t = String(valeur).trim();
       if (!t && champ === 'echeance') return '';
       const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t);

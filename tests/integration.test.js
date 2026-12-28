@@ -291,6 +291,13 @@ test('migration : essai à blanc, import, puis relance sans doublon ni modificat
   assert.equal(p.source(), avant);
 });
 
+test('migration : les dates d’une feuille v3 réglée sur Paris ne reculent pas d’un jour', () => {
+  const p = avecV3([[new Date('2027-01-04T23:00:00Z'), 8000, 'Yango', 'Transport']]); // le 5 janvier à minuit, à Paris
+  p.m.fichiers.get(p.v3).fuseau = 'Europe/Paris';
+  p.importer(false);
+  assert.equal(p.ok(AWA, 'apiCharger', { mois: '2027-01' }).commun.operations[0].date, '2027-01-05');
+});
+
 test('migration : une seule ligne illisible bloque tout et est désignée', () => {
   const p = avecV3([['05/01/2027', 8000, 'Yango', 'Transport'], ['05/01/2027', '??', 'Gbaka', 'Transport'], ['05/01/2027', 1, 'X', 'Inconnu']]);
   const r = p.importer(false);

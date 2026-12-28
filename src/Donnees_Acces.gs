@@ -66,6 +66,8 @@ const Classeurs = {
   /** Crée les feuilles V4 manquantes. Ne modifie ni ne supprime jamais une feuille existante. */
   installer(portee) {
     const classeur = this.ouvrir(portee);
+    // Pour qu'une date retapée à la main soit relue au bon jour.
+    classeur.setSpreadsheetTimeZone(CONFIG.FUSEAU);
     const creees = [];
     tablesDe_(portee).forEach((table) => {
       const { feuille, colonnes } = SCHEMA[table];

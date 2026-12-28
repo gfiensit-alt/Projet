@@ -88,6 +88,8 @@ function creerMonde({ membres = ['awa@example.com', 'koffi@example.com'] } = {})
   monde.contexte = (email, { effectif = email } = {}) => {
     const classeur = (f) => ({
       getId: () => f.id,
+      getSpreadsheetTimeZone: () => f.fuseau || 'Africa/Abidjan',
+      setSpreadsheetTimeZone: (z) => { f.fuseau = z; },
       getSheets: () => f.feuilles,
       getSheetByName: (n) => f.feuilles.find((x) => x.nom === n) || null,
       insertSheet: (n) => { const x = new Feuille(monde, n, [], f.feuilles.length + 100); f.feuilles.push(x); return x; },
@@ -150,7 +152,7 @@ function creerMonde({ membres = ['awa@example.com', 'koffi@example.com'] } = {})
         },
       },
       Utilities: {
-        formatDate: (d) => d.toISOString().slice(0, 10), // Abidjan est à UTC+0 toute l'année
+        formatDate: (d, fuseau) => new Intl.DateTimeFormat('en-CA', { timeZone: fuseau }).format(d),
         getUuid: () => `uuid-${monde.prochain++}`,
         newBlob: () => ({}), base64Decode: () => [],
       },
