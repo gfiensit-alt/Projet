@@ -1,0 +1,83 @@
+<script>
+  /** Appel serveur sous forme de promesse. Rejette avec un message affichable. */
+  function appeler(fonction, donnees) {
+    return new Promise((resoudre, rejeter) => {
+      google.script.run
+        .withSuccessHandler((r) => {
+          if (r && r.ok) resoudre(r.donnees);
+          else rejeter(Object.assign(new Error(r ? r.message : 'Réponse vide du serveur.'), { code: r && r.code }));
+        })
+        .withFailureHandler(() => rejeter(Object.assign(new Error('Connexion impossible. Vérifiez le réseau.'), { code: 'RESEAU' })))[fonction](donnees);
+    });
+  }
+
+  /** Crée un élément. Les textes passent toujours par textContent : jamais de HTML venu des données. */
+  function el(balise, attributs, ...enfants) {
+    const n = document.createElement(balise);
+    Object.entries(attributs || {}).forEach(([k, v]) => {
+      if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+      else if (k in n && k !== 'list') n[k] = v;
+      else n.setAttribute(k, v);
+    });
+    n.append(...enfants.flat().filter((e) => e !== null && e !== undefined && e !== false));
+    return n;
+  }
+
+  const nombre = new Intl.NumberFormat('fr-FR');
+  const fcfa = (n) => `${nombre.format(n)}\u00a0F`;
+  const dateCourte = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const nomMois = (mois) => new Date(`${mois}-01T00:00:00Z`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const nouvelId = () => crypto.randomUUID();
+  const lireMontant = (texte) => Number(String(texte).replace(/[\s.\u202f\u00a0]/g, ''));
+
+  const zoneMessage = document.getElementById('message');
+  let minuterieMessage;
+  function annoncer(texte) {
+    const m = zoneMessage;
+    // Une fenêtre modale masque tout le reste : le message doit être dedans pour rester visible.
+    const feuille = document.getElementById('feuille');
+    (feuille.open ? feuille : document.body).append(m);
+    m.textContent = texte;
+    m.hidden = false;
+    clearTimeout(minuterieMessage);
+    minuterieMessage = setTimeout(() => { m.hidden = true; }, 4500);
+  }
+
+  /** Ouvre un formulaire. champs : { nom, label, type, valeur, options, requis }. envoyer reçoit les valeurs. */
+  function ouvrirFormulaire({ titre, champs, bouton, avant, envoyer }) {
+    const feuille = document.getElementById('feuille');
+    const valider = el('button', { className: 'bouton', type: 'submit' }, bouton || 'Enregistrer');
+    const entrees = {};
+    const formulaire = el('form', {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        valider.disabled = true;
+        try {
+          await envoyer(Object.fromEntries(Object.entries(entrees).map(([k, i]) => [k, i.value])));
+          feuille.close();
+        } catch (erreur) {
+          annoncer(erreur.message);
+        } finally {
+          valider.disabled = false;
+        }
+      },
+    },
+    el('h2', {}, titre),
+    champs.map((c) => {
+      const entree = c.options
+        ? el('select', { required: c.requis !== false }, c.options.map(([v, t]) => el('option', { value: v }, t)))
+        : el('input', { type: c.type || 'text', required: c.requis !== false, autocomplete: 'off' });
+      if (c.type === 'montant') { entree.type = 'text'; entree.inputMode = 'numeric'; }
+      if (c.min) entree.min = c.min;
+      if (c.max) entree.max = c.max;
+      if (c.valeur !== undefined) entree.value = c.valeur;
+      entrees[c.nom] = entree;
+      return el('label', { className: 'champ' }, c.label, entree);
+    }),
+    avant ? avant(entrees) : null,
+    el('div', { className: 'actions' }, valider,
+      el('button', { className: 'bouton secondaire', type: 'button', onclick: () => feuille.close() }, 'Annuler')));
+    feuille.replaceChildren(formulaire);
+    feuille.showModal();
+  }
+</script>
